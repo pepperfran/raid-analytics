@@ -9,7 +9,7 @@ interface Env {
 }
 type Ctx={waitUntil(p:Promise<unknown>):void};
 type JsonRecord=Record<string,unknown>;
-const DEFAULT_GRAPHQL='https://forever.warcraftlogs.com/api/v2/client';
+const DEFAULT_GRAPHQL='https://www.warcraftlogs.com/api/v2/client';
 const DEFAULT_TOKEN='https://www.warcraftlogs.com/oauth/token';
 const REPORT_QUERY=`query RaidReport($code:String!){
   reportData {report(code:$code,allowUnlisted:false){

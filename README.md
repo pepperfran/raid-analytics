@@ -40,7 +40,7 @@ For a separate deployment, live API access requires one-time setup:
 5. Open Raid Analytics and use **API settings → Worker base URL → Test connection → Save connection**. This health check reports configuration only; loading a report performs the live API validation.
 6. For a shared default connection across browsers, set the GitHub Actions repository **variable** `VITE_API_BASE_URL` to that public Worker URL and run the Pages deployment workflow again. The URL is not secret.
 
-The Worker defaults to the Forever-hosted GraphQL endpoint and Warcraft Logs' documented OAuth token endpoint. The exact Forever endpoint and current GraphQL response format must be verified with a real API client. If the Forever host does not serve the API, verify the documentation and set `WCL_API_URL` to the appropriate supported endpoint in `wrangler.toml` before redeploying. No live Warcraft Logs requests were made during initial development.
+The Worker uses the official central public Warcraft Logs GraphQL endpoint (`https://www.warcraftlogs.com/api/v2/client`) and OAuth token endpoint. This configuration was verified against a public Forever Barrow Deeps report: report metadata, an Umbrinoth fight's damage/healing/death tables, and two speed-ranking pages with 50 entries each returned successfully. The direct Forever subdomain returned HTTP 401; do not change back without verifying live access. Client credentials permit public information only.
 
 ### Cost and safety
 
