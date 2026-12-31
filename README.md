@@ -16,7 +16,11 @@ The demo uses clearly identified synthetic data; it is not a report of Team Nume
 
 ## Connect to Warcraft Logs
 
-The frontend (GitHub Pages) and backend (Cloudflare Workers) are separate. The demo works **without** an API account. Live API access requires one-time setup:
+The frontend (GitHub Pages) and backend (Cloudflare Workers) are separate. The demo works **without** an API account.
+
+**Hosted Worker:** https://raid-analytics.nyktiqt.workers.dev/api/health (health only; `configured: false` means OAuth secrets are missing). GitHub and Cloudflare are connected to `main`, and the repository Actions variable `VITE_API_BASE_URL` points to the production Worker. The owner can create a Warcraft Logs OAuth client and add `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET` as encrypted Worker secrets via Cloudflare → Workers & Pages → raid-analytics → Settings → Variables and Secrets. Never put these credentials in GitHub or the frontend.
+
+For a separate deployment, live API access requires one-time setup:
 
 1. Create a client at [Warcraft Logs API clients](https://www.warcraftlogs.com/api/clients). Use the documented OAuth client credentials flow.
 2. Create or sign in to a free [Cloudflare](https://dash.cloudflare.com/sign-up) account. Install Node.js 22+ and clone this repository.
@@ -30,9 +34,9 @@ The frontend (GitHub Pages) and backend (Cloudflare Workers) are separate. The d
    npm run worker:deploy
    ```
 
-   If prompted to create a Worker when setting the first secret, confirm **raid-analytics-api**. Enter each credential only when prompted by Wrangler. Do not commit credentials, place them in GitHub variables, or paste them in the frontend.
+   If prompted to create a Worker when setting the first secret, confirm **raid-analytics**. Enter each credential only when prompted by Wrangler. Do not commit credentials, place them in GitHub variables, or paste them in the frontend.
 
-4. Copy the HTTPS Worker URL printed by Wrangler (e.g. `https://raid-analytics-api.<account>.workers.dev`).
+4. Copy the HTTPS Worker URL printed by Wrangler (e.g. `https://raid-analytics.<account>.workers.dev`).
 5. Open Raid Analytics and use **API settings → Worker base URL → Test connection → Save connection**. This health check reports configuration only; loading a report performs the live API validation.
 6. For a shared default connection across browsers, set the GitHub Actions repository **variable** `VITE_API_BASE_URL` to that public Worker URL and run the Pages deployment workflow again. The URL is not secret.
 
