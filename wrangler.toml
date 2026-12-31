@@ -1,0 +1,19 @@
+name = "raid-analytics-api"
+main = "worker/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+WCL_API_URL = "https://forever.warcraftlogs.com/api/v2/client"
+WCL_TOKEN_URL = "https://www.warcraftlogs.com/oauth/token"
+ALLOWED_ORIGINS = "https://pepperfran.github.io,http://localhost:5173,http://localhost:4173,http://127.0.0.1:5173,http://127.0.0.1:4173"
+
+[[ratelimits]]
+name = "REQUEST_LIMIT"
+namespace_id = "1001"
+simple = { limit = 45, period = 60 }
+
+[[ratelimits]]
+name = "APP_LIMIT"
+namespace_id = "1002"
+simple = { limit = 90, period = 60 }
