@@ -44,3 +44,18 @@ test('mocked OAuth + GraphQL report query protects unlisted data and returns pub
     assert.equal(calls,3);
   }finally{globalThis.fetch=original;}
 });
+test('upstream connection failures identify the stage without leaking credentials',async()=>{
+  const original=globalThis.fetch;
+  globalThis.fetch=async()=>{throw new Error('confidential test payload');};
+  try{
+    const res=await worker.fetch(new Request(base+'/api/report?code=R8avGBLr7nQDW62g'),{WCL_CLIENT_ID:'other-test-id',WCL_CLIENT_SECRET:'hidden-secret'},ctx);
+    assert.equal(res.status,502);
+    const payload=await res.text();
+    assert.match(payload,/OAuth connection failed/);
+    assert.doesNotMatch(payload,/hidden-secret|confidential test payload/);
+  }finally{globalThis.fetch=original;}
+});
+test('failed rate-limit bindings fail closed without contacting Warcraft Logs',async()=>{
+  const res=await worker.fetch(new Request(base+'/api/report?code=R8avGBLr7nQDW62g'),{REQUEST_LIMIT:{limit:async()=>{throw new Error('test');}}},ctx);
+  assert.equal(res.status,503);assert.match(await res.text(),/rate-limit binding is unavailable/);
+});
