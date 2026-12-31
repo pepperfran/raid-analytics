@@ -67,15 +67,32 @@ function upstreamUrl(env:Env,which:'api'|'token'){
      url.pathname!==(which==='api'?'/api/v2/client':'/oauth/token'))throw new HttpError(503,'Worker Warcraft Logs endpoint configuration is invalid.');
   return url.href;
 }
+async function requestUpstream(url:string,init:RequestInit,stage:'OAuth'|'GraphQL'){
+  try {
+    return await fetch(url,{...init,redirect:'manual'});
+  } catch {
+    throw new HttpError(502,'Warcraft Logs '+stage+' connection failed or timed out.');
+  }
+}
+async function readUpstreamJson(response:Response,stage:'OAuth'|'GraphQL'):Promise<unknown>{
+  try {return await response.json();} catch {
+    throw new HttpError(502,'Warcraft Logs '+stage+' did not return valid JSON.');
+  }
+}
+async function limited(binding:RateLimiter|undefined,key:string){
+  if(!binding)return false;
+  try {return !(await binding.limit({key})).success;}
+  catch {throw new HttpError(503,'Worker rate-limit binding is unavailable. Try again later.');}
+}
 async function fetchToken(env:Env):Promise<string>{
   if(!env.WCL_CLIENT_ID||!env.WCL_CLIENT_SECRET)throw new HttpError(503,'Warcraft Logs credentials have not been configured.');
   const url=upstreamUrl(env,'token'), key=url+':'+env.WCL_CLIENT_ID;
   if(cachedToken?.key===key&&cachedToken.expires>Date.now()+60000)return cachedToken.value;
   if(tokenFetch?.key===key)return tokenFetch.promise;
   const promise=(async()=>{
-    const result=await fetch(url,{method:'POST',redirect:'error',headers:{Authorization:'Basic '+btoa(env.WCL_CLIENT_ID+':'+env.WCL_CLIENT_SECRET),'Content-Type':'application/x-www-form-urlencoded'},body:'grant_type=client_credentials',signal:AbortSignal.timeout(15000)});
-    if(!result.ok)throw new HttpError(result.status===429?429:503,result.status===429?'Warcraft Logs authentication is rate limited.':'Warcraft Logs OAuth authentication failed. Check Worker secrets.');
-    const data=await result.json() as {access_token?:string;expires_in?:number};
+    const result=await requestUpstream(url,{method:'POST',headers:{Authorization:'Basic '+btoa(env.WCL_CLIENT_ID+':'+env.WCL_CLIENT_SECRET),'Content-Type':'application/x-www-form-urlencoded'},body:'grant_type=client_credentials',signal:AbortSignal.timeout(15000)},'OAuth');
+    if(!result.ok)throw new HttpError(result.status===429?429:503,result.status===429?'Warcraft Logs authentication is rate limited.':'Warcraft Logs OAuth request failed (HTTP '+result.status+'). Check Worker secrets and token endpoint.');
+    const data=await readUpstreamJson(result,'OAuth') as {access_token?:string;expires_in?:number};
     if(!data.access_token)throw new HttpError(503,'Warcraft Logs did not provide an access token.');
     cachedToken={key,value:data.access_token,expires:Date.now()+Math.min(data.expires_in??3600,86400)*1000};
     return data.access_token;
@@ -85,11 +102,11 @@ async function fetchToken(env:Env):Promise<string>{
 }
 async function query(env:Env,operation:ReturnType<typeof resolveRoute>,retry=true):Promise<unknown>{
   const token=await fetchToken(env);
-  const response=await fetch(upstreamUrl(env,'api'),{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({query:operation.query,variables:operation.variables}),signal:AbortSignal.timeout(25000)});
+  const response=await requestUpstream(upstreamUrl(env,'api'),{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({query:operation.query,variables:operation.variables}),signal:AbortSignal.timeout(25000)},'GraphQL');
   if(response.status===401&&retry){cachedToken=null;return query(env,operation,false);}
   if(response.status===429)throw new HttpError(429,'Warcraft Logs API quota reached. Please try again later.');
   if(!response.ok)throw new HttpError(response.status===401?503:502,'Warcraft Logs API request failed ('+response.status+'). Verify the configured Forever endpoint.');
-  const payload=await response.json() as {data?:unknown;errors?:Array<{message?:string;extensions?:{code?:string}}>};
+  const payload=await readUpstreamJson(response,'GraphQL') as {data?:unknown;errors?:Array<{message?:string;extensions?:{code?:string}}>};
   if(payload.errors?.length){
     const messages=payload.errors.map(e=>(e.message??'')+' '+(e.extensions?.code??'')).join(' ');
     if(/rate limit|quota|too many|points exhausted/i.test(messages))throw new HttpError(429,'Warcraft Logs API quota reached. Please try again later.');
@@ -135,18 +152,18 @@ export default {
       const key=new Request(cacheUrl.href);
       // Cache API is local to the Cloudflare location; it is not guaranteed global storage.
       const cache=typeof caches!=='undefined'?(caches as unknown as {default?:Cache}).default:undefined;
-      const cached=cache?await cache.match(key):undefined;
+      const cached=cache?await cache.match(key).catch(()=>undefined):undefined;
       if(cached)return cors(cached,origin);
       const ip=request.headers.get('CF-Connecting-IP')??'local';
-      if(env.REQUEST_LIMIT&&!(await env.REQUEST_LIMIT.limit({key:ip})).success)throw new HttpError(429,'Request limit reached. Wait a minute before resuming.');
-      if(env.APP_LIMIT&&!(await env.APP_LIMIT.limit({key:'public-wcl-api'})).success)throw new HttpError(429,'Shared request limit reached. Wait a minute before resuming.');
+      if(await limited(env.REQUEST_LIMIT,ip))throw new HttpError(429,'Request limit reached. Wait a minute before resuming.');
+      if(await limited(env.APP_LIMIT,'public-wcl-api'))throw new HttpError(429,'Shared request limit reached. Wait a minute before resuming.');
       const result=await query(env,operation);
       const response=send(result,200,{'Cache-Control':'public, max-age='+operation.ttl});
       if(cache)ctx.waitUntil(cache.put(key,response.clone()).catch(()=>{}));
       return cors(response,origin);
     }catch(error){
       if(error instanceof HttpError)return cors(send({error:error.message},error.status,{'Cache-Control':'no-store',...(error.status===429?{'Retry-After':'60'}:{})}),origin);
-      return cors(send({error:'Upstream connection failed. Check Worker configuration and try again.'},502,{'Cache-Control':'no-store'}),origin);
+      return cors(send({error:'Worker request processing failed. Check Worker configuration and try again.'},502,{'Cache-Control':'no-store'}),origin);
     }
   }
 };
